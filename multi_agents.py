@@ -213,11 +213,17 @@ class MinimaxAgent(MultiAgentSearchAgent):
                 return max(vals)
             else:
                 return min(vals)
+        
+        root_next_agent = 1 % num_agents
+        if root_next_agent == 0:
+            root_next_depth = 1
+        else:
+            root_next_depth = 0
 
         #try every legal thomas move and keep the one with the highest value
         for action in gameState.getLegalActions(0):
             successor = gameState.generateSuccessor(0, action)
-            v = value(successor, 1, 0)
+            v = value(successor, root_next_agent, root_next_depth)
             if v > best_value:
                 best_value = v
                 best_action = action
@@ -315,6 +321,11 @@ class AlphaBetaAgent(MultiAgentSearchAgent):
 
                 return v
 
+        root_next_agent = 1 % num_agents
+        if root_next_agent == 0:
+            root_next_depth = 1
+        else:
+            root_next_depth = 0
         #this is the top or root means MAX so thomas wants the biggest score
         best_action = None
         best_value = float('-inf')
@@ -322,7 +333,7 @@ class AlphaBetaAgent(MultiAgentSearchAgent):
         #try every move
         for action in gameState.getLegalActions(0):
             successor = gameState.generateSuccessor(0, action)
-            v = value(successor, 1, 0, alpha, float('inf'))
+            v = value(successor, root_next_agent, root_next_depth, alpha, float('inf'))
 
             # if this move is better than the best so far keep it
             if v > best_value:
@@ -389,7 +400,7 @@ def betterEvaluationFunction(currentGameState):
     if currentGameState.isWin() or currentGameState.isLose():
         return currentGameState.getScore()
     pos=currentGameState.getRunnerPosition()
-    remainingKeys=currentGameState.getKeys()
+    remainingKeys=set(currentGameState.getKeys())
     exitPos=currentGameState.getExit()
     tour=0
     here = pos
