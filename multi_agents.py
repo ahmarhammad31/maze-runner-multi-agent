@@ -91,13 +91,44 @@ class ReflexAgent(Agent):
         the maze, and util.manhattanDistance(pos1, pos2) the straight-line
         grid distance.
         """
-        successorGameState = currentGameState.generateRunnerSuccessor(action)
-        newPos = successorGameState.getRunnerPosition()
-        newKeys = successorGameState.getKeys()
-        newGrieverPositions = successorGameState.getGrieverPositions()
+        next_state = currentGameState.generateRunnerSuccessor(action)
+        pos = next_state.getRunnerPosition()
+        keys = next_state.getKeys()
+        grievers = next_state.getGrieverPositions()
 
-        "*** YOUR CODE HERE ***"
-        return successorGameState.getScore()
+        # target score-> if closer to target then get higher score
+        #if we have keys to collect then our targets are the keys
+        #else the only target is the exit
+        if len(keys) > 0:
+            targets = keys
+        else:
+            targets = [next_state.getExit()]
+
+        # here we find the shortest maze distance to  target
+        shortest_distance = None
+        for t in targets:
+            d = next_state.mazeDistance(pos, t)
+            if shortest_distance is None:
+                shortest_distance = d
+            elif d < shortest_distance:
+                shortest_distance = d
+
+        #distance into a score -> closer then bigger score
+        target_score = 1.0 / (shortest_distance + 1)
+
+        #calculate the greiever danger 
+        #panalise being close to griever
+        #only count grievers within 3 maze-steps
+        #subtract 100/(d+0.1) so closer=much worse
+        griever_score = 0
+        for gpos in grievers:
+            d = next_state.mazeDistance(pos, gpos)
+            if d <= 3:
+                griever_score = griever_score - (100.0 / (d + 0.1))
+
+        # finad total
+        total = next_state.getScore() + target_score + griever_score
+        return total
 
 
 def scoreEvaluationFunction(currentGameState):
@@ -146,7 +177,53 @@ class MinimaxAgent(MultiAgentSearchAgent):
         the depth goes up.
         """
         "*** YOUR CODE HERE ***"
-        util.raiseNotDefined()
+        
+        num_agents = gameState.getNumAgents()
+        best_action = None
+        best_value = float('-inf')
+
+        
+        # Thomas (agent 0) maximises
+        # Grievers (agents 1..N-1) minimise
+        def value(state, agent_index, depth):
+            # base case-> game ended or Thomas has acted self.depth times
+            if state.isWin() or state.isLose():
+                return self.evaluationFunction(state)
+            if agent_index == 0 and depth == self.depth:
+                return self.evaluationFunction(state)
+
+            # whose turn is next? 
+            #increase depth by 1 only when the turn comes back around to
+            #thomas (agent 0) means one full round has passed
+            next_agent = (agent_index + 1) % num_agents
+            if next_agent == 0:
+                next_depth = depth + 1
+            else:
+                next_depth = depth
+
+            #recursively score every legal move for the current agent
+            vals = []
+            for action in state.getLegalActions(agent_index):
+                successor = state.generateSuccessor(agent_index, action)
+                vals.append(value(successor, next_agent, next_depth))
+
+            #thomas max 
+            #everyone else mini
+            if agent_index == 0:
+                return max(vals)
+            else:
+                return min(vals)
+
+        #try every legal thomas move and keep the one with the highest value
+        for action in gameState.getLegalActions(0):
+            successor = gameState.generateSuccessor(0, action)
+            v = value(successor, 1, 0)
+            if v > best_value:
+                best_value = v
+                best_action = action
+
+        return best_action
+
 
 
 # ----------------------------------------------------------------------
@@ -167,8 +244,97 @@ class AlphaBetaAgent(MultiAgentSearchAgent):
         Griever's levels). Remember to update alpha at the root as well.
         """
         "*** YOUR CODE HERE ***"
-        util.raiseNotDefined()
+        num_agents = gameState.getNumAgents()
+        # thomas (agent 0) max and tracking alpha = best score he can force
+        # grievers min and tracking beta = best score they can force.
+        # prune a MAX branch when v > beta, a MIN branch when v < alpha.
+        def value(state, agent_index, depth, alpha, beta):
+            #base case
+            if state.isWin():
+                return self.evaluationFunction(state)
+            if state.isLose():
+                return self.evaluationFunction(state)
+            if agent_index == 0 and depth == self.depth:
+                return self.evaluationFunction(state)
+            
+            #whose turn is next?
+            #move to the next agent in the turn order
+            #if we passed the last griever loop back to thomas (agent 0)
+            next_agent = agent_index + 1
+            if next_agent == num_agents:
+                next_agent = 0
 
+           # add 1 to depth only when the turn goes back to thomas
+            if next_agent == 0:
+                next_depth = depth + 1
+            else:
+                next_depth = depth
+
+            # if agent is 0 means thomas then it want biggest score
+            if agent_index == 0:
+                v = float('-inf')
+                
+                #try every move Thomas can make
+                for action in state.getLegalActions(0):
+                    successor = state.generateSuccessor(0, action)
+                    child_value = value(successor, next_agent, next_depth,alpha, beta)  #child_value = the score of what happens after that move
+
+                    #there we keep the biggest value seen so far
+                    if child_value > v:
+                        v = child_value
+
+                    # prune-> griever above would block this branch anyway so stop
+                    if v > beta:
+                        return v
+
+                   # update alpha to our best score so far
+                    if v > alpha:
+                        alpha = v
+
+                return v
+
+            # if agent is other than 0  means griever then it want smallest score
+            else:
+                v = float('inf')
+
+                for action in state.getLegalActions(agent_index):
+                    successor = state.generateSuccessor(agent_index, action)
+                    child_value = value(successor, next_agent, next_depth,alpha, beta)
+
+                    # there we keep the smallest value seen so far
+                    if child_value < v:
+                        v = child_value
+
+                    # prune-> thomas above would never allow this so stop
+                    if v < alpha:
+                        return v
+
+                    # update beta to the lowest score so far
+                    if v < beta:
+                        beta = v
+
+                return v
+
+        #this is the top or root means MAX so thomas wants the biggest score
+        best_action = None
+        best_value = float('-inf')
+        alpha = float('-inf')
+        #try every move
+        for action in gameState.getLegalActions(0):
+            successor = gameState.generateSuccessor(0, action)
+            v = value(successor, 1, 0, alpha, float('inf'))
+
+            # if this move is better than the best so far keep it
+            if v > best_value:
+                best_value = v
+                best_action = action
+
+            #update alpha to our best score so far
+            #next moves can then skip branches that cannot beat it
+            if best_value > alpha:
+                alpha = best_value
+
+        return best_action
 
 # ----------------------------------------------------------------------
 # Q4: Expectimax
